@@ -1,0 +1,76 @@
+name: SCA Dependency-Check # Nombre que se muestra en la pestaña Actions
+
+on: # Eventos que disparan el workflow
+  push: # Al hacer push
+    branches: [main] # solo a la rama main
+  pull_request: # Al abrir/actualizar un pull request
+    branches: [main] # cuyo destino sea main
+  workflow_dispatch: # Permite ejecutarlo manualmente desde la UI
+
+permissions: # Permisos mínimos para el GITHUB_TOKEN
+  contents: read # Solo lectura del código (checkout)
+  security-events: write # Necesario para subir el SARIF a Code scanning
+
+jobs: # Lista de trabajos
+  dependency-check: # Job principal de SCA
+    runs-on: ubuntu-latest # Máquina virtual Linux de GitHub
+    steps: # Pasos del job
+      - name: Checkout del código # Descarga el repositorio
+        uses: actions/checkout@v4 # Acción oficial de checkout
+
+      - name: Preparar Java 17 # Instala el JDK requerido por Maven
+        uses: actions/setup-java@v4 # Acción oficial para configurar Java
+        with: # Parámetros de la acción
+          distribution: temurin # Distribución Eclipse Temurin
+          java-version: '17' # Versión 17 de Java
+
+      - name: Cache de la base de datos NVD # Evita descargar todo el NVD en cada ejecución
+        uses: actions/cache@v4 # Acción oficial de caché
+        with: # Parámetros de la caché
+          path: ~/.m2/repository/org/owasp # Aquí el plugin guarda la base del NVD
+          key: nvd-${{ runner.os }}-${{ github.run_id }} # Clave única por ejecución para siempre guardar la base actualizada
+          restore-keys: nvd-${{ runner.os }}- # Restaura la caché más reciente existente
+
+      - name: Ejecutar Dependency-Check # Analiza las dependencias con el plugin de Maven
+        env: # Variables de entorno del paso
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }} # Clave NVD tomada del secreto, nunca en el YAML
+        run: > # Comando en una sola línea lógica
+          mvn -B org.owasp:dependency-check-maven:13.0.0:check
+          -Dformat=ALL
+          -DnvdApiKey="$NVD_API_KEY"
+          -DossindexAnalyzerEnabled=false
+          -DfailBuildOnCVSS=11
+
+      - name: Subir SARIF a Code scanning # Publica alertas en Security > Code scanning
+        if: always() # Se ejecuta aunque el análisis falle
+        uses: github/codeql-action/upload-sarif@v3 # Acción que carga SARIF de cualquier herramienta
+        with: # Parámetros de la acción
+          sarif_file: target/dependency-check-report.sarif # Ruta del reporte SARIF generado
+          category: dependency-check # Categoría requerida por el laboratorio
+
+      - name: Guardar reportes como artefactos # Hace descargables los reportes
+        if: always() # Se ejecuta aunque el análisis falle
+        uses: actions/upload-artifact@v4 # Acción oficial para subir artefactos
+        with: # Parámetros de la acción
+          name: dependency-check-reports # Nombre del artefacto
+          path: | # Archivos a incluir
+            target/dependency-check-report.html
+            target/dependency-check-report.xml
+
+  sbom: # Job extra: genera el SBOM
+    runs-on: ubuntu-latest # Máquina virtual Linux de GitHub
+    steps: # Pasos del job
+      - name: Checkout del código # Descarga el repositorio
+        uses: actions/checkout@v4 # Acción oficial de checkout
+      - name: Preparar Java 17 # Instala el JDK
+        uses: actions/setup-java@v4 # Acción oficial para configurar Java
+        with: # Parámetros de la acción
+          distribution: temurin # Distribución Eclipse Temurin
+          java-version: '17' # Versión 17 de Java
+      - name: Generar SBOM CycloneDX # Crea bom.json con el plugin de CycloneDX
+        run: mvn -B org.cyclonedx:cyclonedx-maven-plugin:makeAggregateBom -DoutputFormat=json -DoutputName=bom # Genera target/bom.json
+      - name: Guardar SBOM como artefacto # Hace descargable el SBOM
+        uses: actions/upload-artifact@v4 # Acción oficial para subir artefactos
+        with: # Parámetros de la acción
+          name: sbom-cyclonedx # Nombre del artefacto
+          path: target/bom.json # Archivo SBOM
