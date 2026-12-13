@@ -68,7 +68,7 @@ jobs: # Lista de trabajos
           distribution: temurin # Distribución Eclipse Temurin
           java-version: '17' # Versión 17 de Java
       - name: Generar SBOM CycloneDX # Crea bom.json con el plugin de CycloneDX
-        run: mvn -B org.cyclonedx:cyclonedx-maven-plugin:makeAggregateBom -DoutputFormat=json -DoutputName=bom # Genera target/bom.json
+        run: mvn -B org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeAggregateBom -DoutputFormat=json -DoutputName=bom # Genera target/bom.json
       - name: Guardar SBOM como artefacto # Hace descargable el SBOM
         uses: actions/upload-artifact@v4 # Acción oficial para subir artefactos
         with: # Parámetros de la acción
